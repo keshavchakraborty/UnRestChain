@@ -1,0 +1,43 @@
+project:
+  name: UnrestChain
+  repo: https://github.com/keshavchakraborty/UnRestChain
+
+data:
+  time_window_hours: 6
+  lookback_windows: 12        # 12 x 6h = 72h lookback
+  forecast_horizons_hours: [6, 12, 24, 48]
+
+regions:
+  # Canonical regions for geo-resolution (extendable)
+  Central Delhi:
+    aliases: ["delhi", "new delhi", "jantar mantar", "india gate", "connaught place", "ito"]
+    lat: 28.6139
+    lon: 77.2090
+  Mumbai:
+    aliases: ["mumbai", "dadar", "azad maidan", "bandra", "csmt", "marine drive"]
+    lat: 19.0760
+    lon: 72.8777
+  Bengaluru:
+    aliases: ["bengaluru", "bangalore", "freedom park", "mg road", "majestic"]
+    lat: 12.9716
+    lon: 77.5946
+  Kolkata:
+    aliases: ["kolkata", "calcutta", "esplanade", "park street", "howrah"]
+    lat: 22.5726
+    lon: 88.3639
+
+extraction:
+  model_name: microsoft/deberta-v3-base
+  max_length: 256
+  lifecycle_stages:
+    - GRIEVANCE
+    - MOBILIZATION
+    - ASSEMBLY
+    - ESCALATION
+  argument_roles:
+    - actor_organizer
+    - location
+    - time
+    - target
+    - scale
+    - escalation_indicator

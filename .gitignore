@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Data & Model Checkpoints
+data/raw/
+data/processed/*.parquet
+data/processed/*.csv
+models/
+checkpoints/
+*.pt
+*.bin
+*.safetensors
+
+# Environment & Secrets
+.env
+.env.local
+
+# Node / React Frontend
+app/frontend/node_modules/
+app/frontend/dist/
+app/frontend/.vite/
+
+# Logs & OS
+logs/
+wandb/
+mlruns/
+.DS_Store
+Thumbs.db

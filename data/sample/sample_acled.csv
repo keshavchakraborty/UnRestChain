@@ -1,0 +1,4 @@
+event_id,event_date,region,event_type,sub_event_type,fatalities,lat,lon,notes
+ACLED_001,2026-10-11T10:00:00Z,Central Delhi,Protests,Peaceful protest,0,28.6139,77.2090,Workers and commuters gathered near Jantar Mantar and Connaught Place
+ACLED_002,2026-10-11T15:00:00Z,Central Delhi,Riots,Violent demonstration,0,28.6289,77.2410,Clashes reported near ITO with tear gas deployed
+ACLED_003,2026-10-12T17:00:00Z,Mumbai,Protests,Peaceful protest,0,18.9388,72.8315,Student sit-in at Azad Maidan
