@@ -33,11 +33,16 @@ def test_health_endpoint():
 
 
 def test_dashboard_endpoint():
-    payload = get_dashboard()
+    payload = get_dashboard(threshold=0.4)
+    assert payload["threshold"] == 0.4
     assert len(payload["regional_forecasts"]) == 4
     assert len(payload["extractions"]) >= 6
     assert len(payload["lead_time_metrics"]) == 4
     assert len(payload["ground_truth"]) == 3
+    assert "overall" in payload["extraction_metrics"]
+    assert payload["extraction_metrics"]["overall"]["f1"] > 0.5
+    assert "pr_auc" in payload["prediction_summary"]
+    assert len(payload["lifecycle_distribution"]) == 4
     for m in payload["lead_time_metrics"]:
         assert 0.0 <= m["pr_auc"] <= 1.0
 

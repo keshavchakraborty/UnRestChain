@@ -1,0 +1,6 @@
+{"post_id": "p001", "events": [{"trigger": "unfair", "lifecycle_stage": "GRIEVANCE", "arguments": {"actor_organizer": null, "location": "Central Delhi", "time": null, "target": null, "scale": null}}]}
+{"post_id": "p002", "events": [{"trigger": "march", "lifecycle_stage": "MOBILIZATION", "arguments": {"actor_organizer": "Metro Workers Union", "location": "Jantar Mantar", "time": "tomorrow 9 AM", "target": "privatization bill", "scale": "Thousands"}}]}
+{"post_id": "p003", "events": [{"trigger": "protest", "lifecycle_stage": "ASSEMBLY", "arguments": {"actor_organizer": null, "location": "Connaught Place", "time": "right now", "target": null, "scale": "Hundreds of demonstrators"}}]}
+{"post_id": "p004", "events": [{"trigger": "clashes", "lifecycle_stage": "ESCALATION", "arguments": {"actor_organizer": null, "location": "ITO", "time": null, "target": null, "scale": null}}]}
+{"post_id": "p005", "events": [{"trigger": "sit-in", "lifecycle_stage": "ASSEMBLY", "arguments": {"actor_organizer": "Student Farmers Coalition", "location": "Azad Maidan", "time": "this evening", "target": "fee hikes", "scale": null}}]}
+{"post_id": "p006", "events": []}

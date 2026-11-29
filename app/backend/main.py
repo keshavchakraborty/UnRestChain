@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 import numpy as np
 import yaml
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from src.evaluation import evaluate_lead_times
-from src.extraction import CivilUnrestExtractor, PostExtractionResult
+from src.evaluation import evaluate_lead_times, evaluate_stage1_extraction
+from src.extraction import CivilUnrestExtractor, LifecycleStage, PostExtractionResult
 from src.forecasting import (
     FEATURE_NAMES,
     HeuristicSequenceForecaster,
@@ -21,18 +23,27 @@ from src.forecasting import (
 )
 from src.ingestion import GroundTruthEvent, SocialPost, load_ground_truth, load_social_posts
 
-# Anchor all paths to the project root (two levels up from app/backend/main.py)
-# so the app works whether uvicorn is started from the project root OR pytest
-# imports this module from any working directory.
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-CONFIG_PATH = _PROJECT_ROOT / "configs" / "config.yaml"
-SAMPLE_POSTS_PATH = _PROJECT_ROOT / "data" / "sample" / "sample_posts.jsonl"
-SAMPLE_ACLED_PATH = _PROJECT_ROOT / "data" / "sample" / "sample_acled.csv"
+CONFIG_PATH = Path("configs/config.yaml")
+SAMPLE_POSTS_PATH = Path("data/sample/sample_posts.jsonl")
+SAMPLE_GOLD_PATH = Path("data/sample/sample_gold_extractions.jsonl")
+SAMPLE_ACLED_PATH = Path("data/sample/sample_acled.csv")
 
 
 def _load_config() -> dict:
     with CONFIG_PATH.open("r", encoding="utf-8") as f:
         return yaml.safe_load(f)
+
+
+def _load_gold_extractions(path: Path) -> List[dict]:
+    if not path.exists():
+        return []
+    records = []
+    with path.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                records.append(json.loads(line))
+    return records
 
 
 class AnalyzeRequest(BaseModel):
@@ -52,6 +63,7 @@ class PipelineState:
         self.extractor = CivilUnrestExtractor(backend="hybrid")
         self.forecaster = HeuristicSequenceForecaster()
         self.ground_truth: List[GroundTruthEvent] = load_ground_truth(SAMPLE_ACLED_PATH)
+        self.gold_extractions: List[dict] = _load_gold_extractions(SAMPLE_GOLD_PATH)
         self.posts: List[SocialPost] = []
         self.reset()
 
@@ -59,13 +71,12 @@ class PipelineState:
         self.posts = load_social_posts(SAMPLE_POSTS_PATH)
 
 
-# Eager init — fast (0.02s) and safe because all paths are now absolute.
 state = PipelineState()
 
 app = FastAPI(
     title="UnrestChain API",
     description="Lifecycle-Aware Civil Unrest Event Extraction & Early Warning API",
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(
@@ -75,6 +86,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
     """Health check and configured regions."""
@@ -86,13 +99,21 @@ def health() -> Dict[str, Any]:
 
 
 @app.get("/api/dashboard")
-def get_dashboard() -> Dict[str, Any]:
+def get_dashboard(
+    threshold: Annotated[float, Query(ge=0.05, le=0.95)] = 0.5,
+) -> Dict[str, Any]:
     """Run Stage-1 + Stage-2 over the active post stream and return dashboard data."""
     window_hours = int(state.cfg["data"]["time_window_hours"])
     regions_meta = state.cfg.get("regions", {})
 
     extractions: List[PostExtractionResult] = state.extractor.extract_batch(state.posts)
     series = aggregate_event_chains(extractions, window_hours=window_hours, fill_empty_windows=True)
+
+    # Lifecycle stage distribution across all extracted events
+    stage_counts = Counter({s.value: 0 for s in LifecycleStage})
+    for post_res in extractions:
+        for ev in post_res.events:
+            stage_counts[ev.lifecycle_stage.value] += 1
 
     regional_forecasts: List[Dict[str, Any]] = []
     for region_name, meta in regions_meta.items():
@@ -133,6 +154,7 @@ def get_dashboard() -> Dict[str, Any]:
             }
         )
 
+    extraction_metrics = evaluate_stage1_extraction(extractions, state.gold_extractions)
     lead_metrics = evaluate_lead_times(
         region_series=series,
         ground_truth=state.ground_truth,
@@ -140,10 +162,21 @@ def get_dashboard() -> Dict[str, Any]:
         horizons_hours=state.cfg["data"]["forecast_horizons_hours"],
         lookback_windows=3,
         window_hours=window_hours,
+        threshold=threshold,
     )
+    prediction_summary = lead_metrics.get(24, {"accuracy": 0.0, "precision": 0.0, "recall": 0.0, "f1": 0.0, "pr_auc": 0.0})
 
     return {
+        "threshold": threshold,
         "regional_forecasts": regional_forecasts,
+        "lifecycle_distribution": [
+            {"stage": k, "count": v} for k, v in stage_counts.items()
+        ],
+        "extraction_metrics": extraction_metrics,
+        "prediction_summary": prediction_summary,
+        "lead_time_metrics": [
+            {"horizon_hours": h, **m} for h, m in sorted(lead_metrics.items(), reverse=True)
+        ],
         "extractions": [e.model_dump(mode="json") for e in reversed(extractions)],
         "ground_truth": [
             {
@@ -156,9 +189,6 @@ def get_dashboard() -> Dict[str, Any]:
                 "notes": g.notes,
             }
             for g in state.ground_truth
-        ],
-        "lead_time_metrics": [
-            {"horizon_hours": h, **m} for h, m in sorted(lead_metrics.items(), reverse=True)
         ],
         "feature_names": FEATURE_NAMES,
     }

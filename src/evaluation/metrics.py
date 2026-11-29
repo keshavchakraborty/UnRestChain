@@ -6,8 +6,91 @@ from typing import Dict, Iterable, List
 
 import numpy as np
 
+from src.extraction.schema import LifecycleStage, PostExtractionResult
 from src.forecasting.aggregator import WindowAggregate, build_training_sequences
 from src.ingestion.loader import GroundTruthEvent
+
+ARGUMENT_ROLES = ("actor_organizer", "location", "time", "target", "scale")
+
+
+def _prf(tp: int, fp: int, fn: int) -> Dict[str, float]:
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+    return {
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+        "f1": round(f1, 4),
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+    }
+
+
+def evaluate_stage1_extraction(
+    predictions: List[PostExtractionResult],
+    gold_records: List[dict],
+) -> Dict[str, object]:
+    """Compute Stage-1 trigger/lifecycle and argument Precision, Recall, and F1."""
+    pred_by_id = {p.post_id: p for p in predictions}
+
+    overall_tp = overall_fp = overall_fn = 0
+    stage_counts = {s.value: {"tp": 0, "fp": 0, "fn": 0} for s in LifecycleStage}
+    arg_counts = {r: {"tp": 0, "fp": 0, "fn": 0} for r in ARGUMENT_ROLES}
+
+    for gold in gold_records:
+        pid = str(gold["post_id"])
+        pred = pred_by_id.get(pid)
+        gold_events = gold.get("events", [])
+        pred_events = pred.events if pred else []
+
+        gold_stages = {e["lifecycle_stage"] for e in gold_events}
+        pred_stages = {e.lifecycle_stage.value for e in pred_events}
+
+        for stage in LifecycleStage:
+            s = stage.value
+            in_g = s in gold_stages
+            in_p = s in pred_stages
+            if in_g and in_p:
+                overall_tp += 1
+                stage_counts[s]["tp"] += 1
+            elif in_p and not in_g:
+                overall_fp += 1
+                stage_counts[s]["fp"] += 1
+            elif in_g and not in_p:
+                overall_fn += 1
+                stage_counts[s]["fn"] += 1
+
+        # Argument-level evaluation (relaxed substring match on populated roles)
+        gold_args_map = {e["lifecycle_stage"]: e.get("arguments", {}) for e in gold_events}
+        pred_args_map = {e.lifecycle_stage.value: e.arguments.model_dump() for e in pred_events}
+
+        for stage_key in gold_stages | pred_stages:
+            g_args = gold_args_map.get(stage_key, {})
+            p_args = pred_args_map.get(stage_key, {})
+            for role in ARGUMENT_ROLES:
+                gv = (g_args.get(role) or "").strip().lower()
+                pv = (p_args.get(role) or "").strip().lower()
+                if gv and pv:
+                    if gv in pv or pv in gv:
+                        arg_counts[role]["tp"] += 1
+                    else:
+                        arg_counts[role]["fp"] += 1
+                        arg_counts[role]["fn"] += 1
+                elif pv and not gv:
+                    arg_counts[role]["fp"] += 1
+                elif gv and not pv:
+                    arg_counts[role]["fn"] += 1
+
+    return {
+        "overall": _prf(overall_tp, overall_fp, overall_fn),
+        "by_stage": {
+            stage: _prf(c["tp"], c["fp"], c["fn"]) for stage, c in stage_counts.items()
+        },
+        "by_argument": {
+            role: _prf(c["tp"], c["fp"], c["fn"]) for role, c in arg_counts.items()
+        },
+    }
 
 
 def compute_classification_metrics(
